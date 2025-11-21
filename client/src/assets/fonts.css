@@ -1,0 +1,7 @@
+@font-face {
+  font-family: 'Raleway';
+  src: url('../assets/static/RobotoCondensed-Regular.ttf') format('truetype');
+  font-display: swap;
+  font-weight: normal;
+  font-style: normal;
+}

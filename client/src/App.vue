@@ -1,6 +1,7 @@
 <script setup>
 import axios from 'axios'
 import { ref, onMounted, reactive, computed } from 'vue'
+import '../src/assets/main.css'
 
 const loading = ref(true)
 const articles = ref([])
@@ -10,7 +11,7 @@ const categories = ref([])
 const expandedArticles = ref(new Set())
 const showForm = ref(false)
 const editingArticle = ref(null)
-const searchTag = ref('') // Для поиска по тегам
+const searchTag = ref('')
 
 // Данные формы
 const formData = reactive({
@@ -21,15 +22,23 @@ const formData = reactive({
   tags: []
 })
 
+// Объект для хранения ошибок валидации
+const errors = reactive({
+  title: '',
+  content: '',
+  author: '',
+  category: ''
+})
+
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/gg/'
+  baseURL: 'http://127.0.0.1:8000/api/'
 })
 
 onMounted(async () => {
   try {
     const [articlesResponse, authorsResponse, categoriesResponse, tagsResponse] = await Promise.all([
       api.get('articles/'),
-      api.get('author/'),
+      api.get('authors/'),
       api.get('categories/'),
       api.get('tags/')
     ])
@@ -44,7 +53,7 @@ onMounted(async () => {
   }
 })
 
-// Фильтрация статей по тегам
+// Фильтрация статей
 const filteredArticles = computed(() => {
   if (!searchTag.value.trim()) {
     return articles.value
@@ -52,20 +61,14 @@ const filteredArticles = computed(() => {
   
   const searchTerm = searchTag.value.toLowerCase().trim()
   return articles.value.filter(article => {
-    // Проверяем разные возможные структуры тегов
     if (!article.tags || article.tags.length === 0) return false
     
     return article.tags.some(tag => {
-      // Если тег - объект с полем name
       if (tag && typeof tag === 'object' && tag.name) {
         return tag.name.toLowerCase().includes(searchTerm)
-      }
-      // Если тег - строка (название)
-      else if (typeof tag === 'string') {
+      } else if (typeof tag === 'string') {
         return tag.toLowerCase().includes(searchTerm)
-      }
-      // Если тег - ID, пытаемся найти название
-      else if (typeof tag === 'number') {
+      } else if (typeof tag === 'number') {
         const tagName = GetTagName(tag)
         return tagName.toLowerCase().includes(searchTerm)
       }
@@ -74,19 +77,16 @@ const filteredArticles = computed(() => {
   })
 })
 
-// Функция для получения названия тега по ID
 const GetTagName = (tagId) => {
   const tag = tags.value.find(t => t.id === tagId)
   return tag ? tag.name : 'Неизвестный тег'
 }
 
-// Функция для получения ключа тега
 const getTagKey = (tag) => {
   if (typeof tag === 'object') return tag.id
   return tag
 }
 
-// Функция для получения отображаемого имени тега
 const getTagDisplayName = (tag) => {
   if (typeof tag === 'object' && tag.name) return tag.name
   if (typeof tag === 'number') return GetTagName(tag)
@@ -111,7 +111,44 @@ const toggleContent = (articleId) => {
   }
 }
 
-// Функции для работы с формой
+// Очистка ошибок
+const clearErrors = () => {
+  errors.title = ''
+  errors.content = ''
+  errors.author = ''
+  errors.category = ''
+}
+
+// Валидация формы
+const validateForm = () => {
+  clearErrors()
+  let isValid = true
+  if (!formData.title.trim()) {
+    errors.title = 'Заголовок обязателен'
+    isValid = false
+  } else if (formData.title.length > 100) {
+    errors.title = 'Заголовок не должен превышать 100 символов'
+    isValid = false
+  }
+  if (!formData.content.trim()) {
+    errors.content = 'Содержание статьи обязательно'
+    isValid = false
+  } else if (formData.content.length < 10) {
+    errors.content = 'Содержание слишком короткое'
+    isValid = false
+  }
+  if (!formData.author) {
+    errors.author = 'Выберите автора'
+    isValid = false
+  }
+  if (!formData.category) {
+    errors.category = 'Выберите категорию'
+    isValid = false
+  }
+
+  return isValid
+}
+
 const openCreateForm = () => {
   editingArticle.value = null
   formData.title = ''
@@ -119,6 +156,7 @@ const openCreateForm = () => {
   formData.author = ''
   formData.category = ''
   formData.tags = []
+  clearErrors() // Очищаем ошибки при открытии
   showForm.value = true
 }
 
@@ -129,15 +167,22 @@ const openEditForm = (article) => {
   formData.author = article.author
   formData.category = article.category
   formData.tags = [...article.tags]
+  clearErrors() // Очищаем ошибки при открытии
   showForm.value = true
 }
 
 const closeForm = () => {
   showForm.value = false
   editingArticle.value = null
+  clearErrors()
 }
 
 const submitForm = async () => {
+  // Запуск валидации перед отправкой
+  if (!validateForm()) {
+    return // Прерываем отправку, если есть ошибки
+  }
+
   try {
     if (editingArticle.value) {
       await api.put(`articles/${editingArticle.value.id}/`, formData)
@@ -150,10 +195,10 @@ const submitForm = async () => {
     closeForm()
   } catch (error) {
     console.error('Ошибка сохранения:', error)
+    alert('Произошла ошибка при сохранении данных')
   }
 }
 
-// Функции для работы с тегами в форме
 const toggleTag = (tagId) => {
   const index = formData.tags.indexOf(tagId)
   if (index > -1) {
@@ -167,7 +212,6 @@ const isTagSelected = (tagId) => {
   return formData.tags.includes(tagId)
 }
 
-// Очистка поиска
 const clearSearch = () => {
   searchTag.value = ''
 }
@@ -216,7 +260,6 @@ const clearSearch = () => {
           <p v-else>{{ article.content.substring(0, 100) }}...</p>
           
           <!-- Отображение тегов -->
-          <!-- Отображение тегов -->
           <div v-if="article.tags && article.tags.length > 0" class="tags">
             <span 
               v-for="tag in article.tags" 
@@ -249,35 +292,54 @@ const clearSearch = () => {
       <div class="modal-form" @click.stop>
         <h2>{{ editingArticle ? 'Редактировать статью' : 'Создать статью' }}</h2>
         
-        <form @submit.prevent="submitForm">
+        <!-- novalidate, чтобы использовать нашу JS валидацию -->
+        <form @submit.prevent="submitForm" novalidate>
           <div class="form-group">
             <label>Заголовок:</label>
-            <input v-model="formData.title" type="text" required>
+            <input 
+              v-model="formData.title" 
+              type="text" 
+              :class="{ 'is-invalid': errors.title }"
+            >
+            <span v-if="errors.title" class="error-message">{{ errors.title }}</span>
           </div>
           
           <div class="form-group">
             <label>Содержание:</label>
-            <textarea v-model="formData.content" rows="6" required></textarea>
+            <textarea 
+              v-model="formData.content" 
+              rows="6" 
+              :class="{ 'is-invalid': errors.content }"
+            ></textarea>
+            <span v-if="errors.content" class="error-message">{{ errors.content }}</span>
           </div>
           
           <div class="form-group">
             <label>Автор:</label>
-            <select v-model="formData.author" required>
+            <select 
+              v-model="formData.author" 
+              :class="{ 'is-invalid': errors.author }"
+            >
               <option value="">Выберите автора</option>
               <option v-for="author in authors" :key="author.id" :value="author.id">
                 {{ author.name }}
               </option>
             </select>
+            <span v-if="errors.author" class="error-message">{{ errors.author }}</span>
           </div>
           
           <div class="form-group">
             <label>Категория:</label>
-            <select v-model="formData.category" required>
+            <select 
+              v-model="formData.category" 
+              :class="{ 'is-invalid': errors.category }"
+            >
               <option value="">Выберите категорию</option>
               <option v-for="category in categories" :key="category.id" :value="category.id">
                 {{ category.name }}
               </option>
             </select>
+            <span v-if="errors.category" class="error-message">{{ errors.category }}</span>
           </div>
           
           <div class="form-group">
@@ -308,7 +370,7 @@ const clearSearch = () => {
     </div>
 
     <footer>
-      <p>&copy; IT-News Курсач</p>
+      <p>&copy; IT-News</p>
     </footer>
   </div>
 </template>
@@ -320,6 +382,20 @@ const clearSearch = () => {
   padding: 20px;
   position: relative;
 }
+
+/* --- СТИЛИ ВАЛИДАЦИИ --- */
+.is-invalid {
+  border-color: #dc3545 !important;
+  background-color: #fff8f8;
+}
+
+.error-message {
+  display: block;
+  color: #dc3545;
+  font-size: 12px;
+  margin-top: 4px;
+}
+/* ------------------------------ */
 
 /* Стили для поиска */
 .search-section {
@@ -430,7 +506,6 @@ const clearSearch = () => {
   color: #666;
 }
 
-/* Остальные стили остаются без изменений */
 .card-actions {
   display: flex;
   gap: 10px;
@@ -519,6 +594,15 @@ const clearSearch = () => {
   box-sizing: border-box;
 }
 
+/* Фокус для полей */
+.form-group input:focus,
+.form-group textarea:focus,
+.form-group select:focus {
+  border-color: #80bdff;
+  outline: 0;
+  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+}
+
 .form-actions {
   display: flex;
   gap: 10px;
@@ -599,4 +683,4 @@ footer {
   padding-top: 20px;
   border-top: 1px solid #ddd;
 }
-</style>  
+</style>
